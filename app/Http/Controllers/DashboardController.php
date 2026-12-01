@@ -27,12 +27,8 @@ class DashboardController extends Controller
         /** @var User $user */
         $user = $request->user();
         $isAdmin = $user->hasRole('admin');
-        $membershipTypeName = strtolower((string) ($user->membership?->membershipType?->name ?? 'free'));
-        $canDownloadScanners = ! $isAdmin && $membershipTypeName !== 'free';
-
-        $isFreeUser = ! $isAdmin && $membershipTypeName === 'free';
-        $freeDerivWindowExpiresAt = $isFreeUser ? $user->created_at->copy()->addHours(12) : null;
-        $freeDerivWindowOpen = $isFreeUser && now()->lt($freeDerivWindowExpiresAt);
+        // Scanners are free for every member, whatever their membership.
+        $canDownloadScanners = ! $isAdmin;
 
         $user->loadMissing([
             'membership.membershipType',
@@ -86,8 +82,6 @@ class DashboardController extends Controller
             'user' => $user,
             'isAdmin' => $isAdmin,
             'canDownloadScanners' => $canDownloadScanners,
-            'freeDerivWindowOpen' => $freeDerivWindowOpen,
-            'freeDerivWindowExpiresAt' => $freeDerivWindowExpiresAt,
             'currentMembership' => $isAdmin
                 ? __('messages.user.dashboard.admin_membership')
                 : ($user->membership?->membershipType?->name ?? 'Free'),

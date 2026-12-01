@@ -4,7 +4,6 @@ namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Services\ScannerDownloadService;
-use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,17 +27,6 @@ class ScannerDownloadController extends Controller
     public function registerDerivAndRedirect(Request $request): RedirectResponse
     {
         $user = $request->user();
-
-        $membershipTypeName = strtolower((string) ($user->membership?->membershipType?->name ?? 'free'));
-        $isFreeUser = ! $user->hasRole('admin') && $membershipTypeName === 'free';
-
-        if ($isFreeUser) {
-            $windowEnd = $user->created_at->copy()->addHours(12);
-            if (now()->gte($windowEnd)) {
-                return redirect()->route('dashboard')
-                    ->with('error', __('messages.user.dashboard.scanner.free_window_expired'));
-            }
-        }
 
         $targetUrl = self::XQUANT_BASE_URL;
 
@@ -72,7 +60,6 @@ class ScannerDownloadController extends Controller
     public function prepare(Request $request): JsonResponse
     {
         try {
-            $this->ensureEligibleMembership($request);
             $this->scannerDownloadService->ensureCompilerConfigured();
         } catch (RuntimeException $exception) {
             return $this->scannerErrorResponse($exception->getMessage());
@@ -82,10 +69,6 @@ class ScannerDownloadController extends Controller
             'broker' => ['required', 'string', 'in:deriv,weltrade'],
             'account_id' => ['required', 'digits:8'],
         ]);
-
-        if (! $request->user()->membership?->expires_at) {
-            return $this->scannerErrorResponse(__('messages.user.dashboard.scanner.membership_expiration_missing'));
-        }
 
         $patterns = $this->scannerDownloadService->patternsForBroker($validated['broker']);
 
@@ -113,12 +96,6 @@ class ScannerDownloadController extends Controller
 
     public function download(Request $request, string $broker, string $pattern): Response|StreamedResponse
     {
-        try {
-            $this->ensureEligibleMembership($request);
-        } catch (RuntimeException $exception) {
-            return $this->scannerErrorResponse($exception->getMessage());
-        }
-
         $validator = validator([
             'broker' => $broker,
             'pattern' => $pattern,
@@ -155,25 +132,6 @@ class ScannerDownloadController extends Controller
                 'Content-Type' => 'application/octet-stream',
             ]
         );
-    }
-
-    private function ensureEligibleMembership(Request $request): void
-    {
-        $membership = $request->user()->membership;
-        $membershipTypeName = strtolower((string) ($membership?->membershipType?->name ?? 'free'));
-
-        if ($membershipTypeName === 'free') {
-            throw new RuntimeException(__('messages.user.dashboard.scanner.membership_not_eligible'));
-        }
-
-        $expiresAt = $membership?->expires_at;
-        if (! $expiresAt instanceof CarbonInterface) {
-            throw new RuntimeException(__('messages.user.dashboard.scanner.membership_expiration_missing'));
-        }
-
-        if ($expiresAt->isPast()) {
-            throw new RuntimeException(__('messages.user.dashboard.scanner.membership_expired'));
-        }
     }
 
     private function scannerErrorResponse(string $message): JsonResponse

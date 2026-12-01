@@ -51,11 +51,6 @@ class ScannerDownloadService
             throw new RuntimeException('Patron no permitido para este broker.');
         }
 
-        $expiresAt = $user->membership?->expires_at;
-        if (! $expiresAt instanceof CarbonInterface) {
-            throw new RuntimeException('No se encontro fecha de expiracion de membresia.');
-        }
-
         if ($this->effectiveDistributionMode() === 'precompiled') {
             return $this->getPrecompiledScanner($normalizedPattern);
         }
@@ -68,10 +63,12 @@ class ScannerDownloadService
 
         $template = Storage::disk('public')->get($templatePath);
 
+        // Scanners are free for every member, so the licence no longer
+        // follows the membership: it runs for a fixed period from download.
         $sourceCode = $this->replaceLicenseValues(
             $template,
             $accountId,
-            $expiresAt->format('Y.m.d')
+            now()->addDays((int) config('scanners.license_valid_days', 365))->format('Y.m.d')
         );
 
         $safeUserName = Str::of($user->name)
